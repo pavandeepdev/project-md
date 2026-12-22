@@ -1,3 +1,3 @@
 # deploy
 
-Deployment configuration.
+See [DEPLOY.md](DEPLOY.md).

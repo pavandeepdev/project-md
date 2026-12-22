@@ -1,3 +1,3 @@
 # backend
 
-Backend API.
+See [BACKEND.md](BACKEND.md).

@@ -1,3 +1,3 @@
 # frontend
 
-Web frontend.
+See [FRONTEND.md](FRONTEND.md).

@@ -1,3 +1,3 @@
 # mobile-app
 
-Mobile application.
+See [MOBILE.md](MOBILE.md).
