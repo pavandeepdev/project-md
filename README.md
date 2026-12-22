@@ -4,7 +4,9 @@ Guides for starting a new project. Each one holds the rules, the folder structur
 
 | Guide | Covers |
 | --- | --- |
+| [docs/HOW_TO_USE.md](docs/HOW_TO_USE.md) | **Start here.** Setup, first feature, daily work, release and common problems |
 | [docs/API_CONTRACT.md](docs/API_CONTRACT.md) | Request and response format, errors, sign-in, and the client code shared by web and mobile |
+| [docs/DATABASE.md](docs/DATABASE.md) | Database design from real data and a complete user story, with a tested example |
 | [docs/SECURITY.md](docs/SECURITY.md) | Security rules, CI checks, incidents and release checklists |
 | [frontend/FRONTEND.md](frontend/FRONTEND.md) | Next.js, Tailwind, shadcn/ui, Phosphor icons, TanStack Query, Zustand, Zod |
 | [backend/BACKEND.md](backend/BACKEND.md) | NestJS, Zod, TypeORM, PostgreSQL |
@@ -13,8 +15,6 @@ Guides for starting a new project. Each one holds the rules, the folder structur
 
 ## Start a project
 
-1. Copy `API_CONTRACT.md`, `SECURITY.md` and the guide for that part into the root of the new app.
-2. Follow section 1 of the guide. For web and mobile, fill in the design brief before any UI is written.
-3. Import all three files in the app's `CLAUDE.md`, as the guide shows. Coding agents then follow the rules.
+Follow [docs/HOW_TO_USE.md](docs/HOW_TO_USE.md). It goes from an empty folder to a running API, web app and mobile app, then to your first feature and a release.
 
-Build the backend first: web and mobile need its sign-in routes.
+`tools/copy-files.mjs` writes the code blocks of a guide into a project.

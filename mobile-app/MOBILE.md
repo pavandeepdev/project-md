@@ -8,6 +8,8 @@ Expo renames and removes APIs in every SDK. Read <https://docs.expo.dev/llms.txt
 
 ## 1. Start a project
 
+The whole setup, step by step, is in [HOW_TO_USE.md](../docs/HOW_TO_USE.md).
+
 ```bash
 pnpm create expo-app@latest mobile --yes
 cd mobile
@@ -16,10 +18,10 @@ npx expo install @tanstack/react-query zustand zod react-hook-form @hookform/res
 ```
 
 1. Fill in the design brief in section 2 of [FRONTEND.md](../frontend/FRONTEND.md). Web and mobile share one brief.
-2. Run `pnpm reset-project` to remove the sample screens.
+2. Run `pnpm reset-project` to remove the sample screens, then delete `src/app/index.tsx`. It has the same route as `src/app/(app)/index.tsx`.
 3. Copy the shared client code from section 5 of the contract, then the files from this guide.
-4. Set `EXPO_PUBLIC_API_URL` in `.env`. On a real phone use your computer's network address, not `localhost`.
-5. Create `CLAUDE.md` with the lines `@AGENTS.md`, `@MOBILE.md` and `@API_CONTRACT.md`.
+4. Set `EXPO_PUBLIC_API_URL` in `.env`. In development use port 3000, the web app's dev server, which passes `/api` on. The API accepts connections only from your own computer. On a real phone use your computer's network address, not `localhost`.
+5. Create a `CLAUDE.md` that imports `AGENTS.md`, this guide, `API_CONTRACT.md` and `SECURITY.md`.
 
 Always add packages with `npx expo install`, never `pnpm add`. It picks the version that matches the SDK.
 

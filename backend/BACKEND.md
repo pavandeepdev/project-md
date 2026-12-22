@@ -8,16 +8,18 @@ NestJS 12 is ESM-only and differs from older versions. The generated project con
 
 ## 1. Start a project
 
+The whole setup, step by step, is in [HOW_TO_USE.md](../docs/HOW_TO_USE.md).
+
 ```bash
-pnpm dlx @nestjs/cli@latest new api --package-manager pnpm --strict
+pnpm dlx @nestjs/cli@latest new api --package-manager pnpm --strict --skip-git   # needs a .gitignore with .env in the project root
 cd api
 pnpm add @nestjs/config @nestjs/typeorm typeorm pg zod @nestjs/swagger @nestjs/throttler @nestjs/authentication
 pnpm approve-builds '!@scarf/scarf'   # pnpm refuses to run scripts until this is decided
 ```
 
-1. Delete the sample `app.controller.ts`, `app.service.ts` and their tests.
+1. Delete the sample `app.controller.ts`, `app.service.ts` and their tests, including `test/app.e2e-spec.ts`.
 2. The template connects to NestJS Observe, a hosted monitoring service. The files below leave it out. Add it back only if the team chooses it.
-3. Copy the files from sections 3 to 6, then write `.env` from the keys in `src/config/env.ts`.
+3. Copy the files from sections 3 to 9, then write `.env` from the keys in `src/config/env.ts`.
 4. Add or change these scripts in `package.json`:
 
    ```json
@@ -31,8 +33,8 @@ pnpm approve-builds '!@scarf/scarf'   # pnpm refuses to run scripts until this i
    ```
 
 5. Create the database, then run `pnpm db:generate src/database/migrations/init`, `pnpm build` and `pnpm db:migrate`.
-6. Add the lines `@BACKEND.md` and `@API_CONTRACT.md` to `CLAUDE.md`, so coding agents load the rules.
-7. Replace the `projects` module with your first real feature.
+6. Import this guide, `API_CONTRACT.md`, `SECURITY.md` and `DATABASE.md` in `CLAUDE.md`, so coding agents load the rules.
+7. Replace the `projects` module with your first real feature. Write its story in `DATA_STORY.md` first, as `DATABASE.md` describes.
 
 ## 2. Folder structure
 
@@ -374,6 +376,8 @@ function isUniqueViolation(exception: unknown) {
 
 ## 5. Database
 
+Design the tables first, from real data and a complete user story: see [DATABASE.md](../docs/DATABASE.md).
+
 ```ts
 // file: src/database/database.options.ts
 import { join } from 'node:path';
@@ -413,12 +417,17 @@ export default new DataSource(databaseOptions(process.env.DATABASE_URL!));
 
 **Entities and queries**
 
-- Every table has `id`, `createdAt` and `updatedAt`. Timestamps are `timestamptz`.
+- Every table has `id`, `createdAt`, `updatedAt` and `deletedAt`. Timestamps are `timestamptz`. Only the two sign-in tables have no `updatedAt`: they follow the record format of the package.
+- **Delete with `softDelete()`, never `delete()`.** It fills in `deletedAt` and keeps the row. `find*`, `count` and select queries then skip the row by themselves.
+- `update()`, `softDelete()` and raw SQL do **not** skip deleted rows. Always add `deletedAt: IsNull()`, or `deleted_at IS NULL` in SQL.
+- Make unique rules a unique `@Index` with `where: '"deleted_at" IS NULL'`, not `@Unique`. Otherwise a deleted row blocks its name or email forever.
+- A soft delete does not reach child rows, because `onDelete` only fires on a real delete. Soft-delete the children in the same transaction.
+- Real deletes are only for expired rows and for erasing personal data: see section 12 of [SECURITY.md](../docs/SECURITY.md).
 - Give every column an explicit snake_case `name`, and every constraint and index a name.
 - Index every foreign key and every column that lists filter or sort by. PostgreSQL does not index foreign keys itself.
 - **Do not load an entity, change it and `save()` it.** If the row was deleted meanwhile, `save()` inserts it again. Use `update(criteria, changes)` and check `affected`.
 - No `eager` or lazy relations. Name the relations each query needs, or a list runs one extra query per row.
-- `delete()` and `update()` skip entity listeners and `cascade` options. Put cascades in the database with `onDelete`.
+- `softDelete()` and `update()` skip entity listeners and `cascade` options.
 - Two writes that must succeed together go in one `dataSource.transaction(async (manager) => …)`. Inside it use only `manager`; an injected repository runs outside the transaction. Do not call other services over HTTP inside it.
 - `numeric` and `bigint` columns arrive as strings. Keep money as integer minor units.
 - Never return an entity from a controller: map it to the response type.
@@ -432,13 +441,13 @@ Copy this shape for every feature.
 import {
   Column,
   CreateDateColumn,
+  DeleteDateColumn,
   Entity,
   Index,
   JoinColumn,
   ManyToOne,
   PrimaryGeneratedColumn,
   type Relation,
-  Unique,
   UpdateDateColumn,
 } from 'typeorm';
 import { User } from '../users/user.entity.js';
@@ -447,7 +456,7 @@ export const PROJECT_STATUSES = ['active', 'paused', 'archived'] as const;
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
 
 @Entity('projects')
-@Unique('projects_owner_name_unique', ['ownerId', 'name'])
+@Index('projects_owner_name_unique', ['ownerId', 'name'], { unique: true, where: '"deleted_at" IS NULL' })
 @Index('projects_owner_created_index', ['ownerId', 'createdAt'])
 export class Project {
   @PrimaryGeneratedColumn('uuid')
@@ -472,6 +481,9 @@ export class Project {
 
   @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' })
   updatedAt: Date;
+
+  @DeleteDateColumn({ name: 'deleted_at', type: 'timestamptz' })
+  deletedAt: Date | null;
 }
 ```
 
@@ -526,7 +538,7 @@ export function toProjectResponse(project: Project): ProjectResponse {
 // file: src/modules/projects/projects.repository.ts
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { ILike, Repository } from 'typeorm';
+import { ILike, IsNull, Repository } from 'typeorm';
 import { Project } from './project.entity.js';
 import type { CreateProject, ListProjects, UpdateProject } from './projects.schemas.js';
 
@@ -562,12 +574,12 @@ export class ProjectsRepository {
   }
 
   async update(ownerId: string, id: string, changes: UpdateProject): Promise<Project | null> {
-    const { affected } = await this.projects.update({ id, ownerId }, changes);
+    const { affected } = await this.projects.update({ id, ownerId, deletedAt: IsNull() }, changes);
     return affected ? this.find(ownerId, id) : null;
   }
 
   async delete(ownerId: string, id: string): Promise<boolean> {
-    const { affected } = await this.projects.delete({ id, ownerId });
+    const { affected } = await this.projects.softDelete({ id, ownerId, deletedAt: IsNull() });
     return affected === 1;
   }
 }
@@ -695,10 +707,10 @@ Use the official `@nestjs/authentication` package. Its global guard closes every
 
 ```ts
 // file: src/modules/users/user.entity.ts
-import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn, Unique, UpdateDateColumn } from 'typeorm';
+import { Column, CreateDateColumn, DeleteDateColumn, Entity, Index, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 
 @Entity('users')
-@Unique('users_email_unique', ['email'])
+@Index('users_email_unique', ['email'], { unique: true, where: '"deleted_at" IS NULL' })
 export class User {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -716,6 +728,9 @@ export class User {
 
   @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' })
   updatedAt: Date;
+
+  @DeleteDateColumn({ name: 'deleted_at', type: 'timestamptz' })
+  deletedAt: Date | null;
 }
 ```
 
@@ -749,7 +764,7 @@ The package keeps sessions and refresh tokens in memory until the app gives it a
 
 ```ts
 // file: src/modules/auth/auth.entities.ts
-import { Column, Entity, Index, PrimaryColumn } from 'typeorm';
+import { Column, DeleteDateColumn, Entity, Index, PrimaryColumn } from 'typeorm';
 
 @Entity('sessions')
 export class SessionEntity {
@@ -775,6 +790,9 @@ export class SessionEntity {
 
   @Column('jsonb', { name: 'metadata', nullable: true })
   metadata: object | null;
+
+  @DeleteDateColumn({ name: 'deleted_at', type: 'timestamptz' })
+  deletedAt: Date | null;
 }
 
 @Entity('refresh_tokens')
@@ -808,6 +826,9 @@ export class RefreshTokenEntity {
 
   @Column('boolean', { name: 'revoked', default: false })
   revoked: boolean;
+
+  @DeleteDateColumn({ name: 'deleted_at', type: 'timestamptz' })
+  deletedAt: Date | null;
 }
 ```
 
@@ -852,11 +873,11 @@ export class AuthStore implements SessionStore, RefreshTokenStore {
   }
 
   async touchSession(id: string, lastActiveAt: Date): Promise<void> {
-    await this.manager.update(SessionEntity, { id, lastActiveAt: LessThan(lastActiveAt) }, { lastActiveAt });
+    await this.manager.update(SessionEntity, { id, lastActiveAt: LessThan(lastActiveAt), deletedAt: IsNull() }, { lastActiveAt });
   }
 
   async deleteSession(id: string): Promise<boolean> {
-    const { affected } = await this.manager.delete(SessionEntity, { id });
+    const { affected } = await this.manager.softDelete(SessionEntity, { id, deletedAt: IsNull() });
     return affected === 1;
   }
 
@@ -865,13 +886,13 @@ export class AuthStore implements SessionStore, RefreshTokenStore {
   }
 
   async deleteUserSessions(userId: string): Promise<void> {
-    await this.manager.delete(SessionEntity, { userId });
+    await this.manager.softDelete(SessionEntity, { userId, deletedAt: IsNull() });
   }
 
   async getRefreshToken(id: string): Promise<RefreshTokenRecord | undefined> {
     const row = await this.manager.findOneBy(RefreshTokenEntity, { id });
     if (!row) return undefined;
-    const { revoked: _, usedAt, claims, ...token } = row;
+    const { revoked: _, deletedAt: __, usedAt, claims, ...token } = row;
     return {
       ...token,
       ...(usedAt && { usedAt }),
@@ -929,7 +950,8 @@ export class AuthStore implements SessionStore, RefreshTokenStore {
 }
 
 /** The package expects missing fields to be absent, not null. */
-function toSession({ mfa, metadata, ...session }: SessionEntity): SessionRecord {
+function toSession(row: SessionEntity): SessionRecord {
+  const { mfa, metadata, deletedAt: _, ...session } = row;
   return {
     ...session,
     ...(mfa && { mfa }),
@@ -1253,6 +1275,7 @@ import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/app.setup.js';
+import { Project } from '../src/modules/projects/project.entity.js';
 import { User } from '../src/modules/users/user.entity.js';
 
 describe('projects', () => {
@@ -1305,6 +1328,15 @@ describe('projects', () => {
     const deleted = await http().delete(url).set(auth).expect(200);
     expect(deleted.body).toMatchObject({ message: 'Project deleted', data: null });
     await http().get(url).set(auth).expect(404);
+    await http().patch(url).set(auth).send({ status: 'active' }).expect(404);
+    await http().delete(url).set(auth).expect(404);
+    expect((await http().get('/api/v1/projects').set(auth).expect(200)).body.metadata.total).toBe(0);
+
+    // The row is kept, and its name is free again.
+    const { id } = created.body.data;
+    const kept = await app.get(DataSource).getRepository(Project).findOne({ where: { id }, withDeleted: true });
+    expect(kept?.deletedAt).toBeInstanceOf(Date);
+    await http().post('/api/v1/projects').set(auth).send({ name: 'Website' }).expect(201);
   });
 
   it('answers errors in the contract format', async () => {
@@ -1484,5 +1516,6 @@ Every feature **must** have a test for another user's data, for invalid input an
 - [ ] Every query on user data filters by owner or tenant
 - [ ] Responses are mapped by hand, with no entities returned
 - [ ] Lists are paginated and their filter and sort columns are indexed
+- [ ] Every table has `deletedAt`, and every `update()` and raw query skips deleted rows
 - [ ] The migration was read, and works with the old code still running
 - [ ] `API_CONTRACT.md` still matches

@@ -285,6 +285,7 @@ Publish a contact for researchers at `/.well-known/security.txt`.
 
 - Collect only what a feature needs today. Data we do not have cannot leak.
 - Give every kind of data a deletion date, and a job that enforces it.
+- **Setting `deleted_at` does not erase anything.** When personal data must go, a job really deletes the row, or overwrites the personal fields if orders or payments still refer to it.
 - Users can export and delete their account. Deletion covers backups when they expire, and outside services.
 - Test data is invented, never copied from production.
 

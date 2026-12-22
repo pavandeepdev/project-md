@@ -8,6 +8,8 @@ Next.js changes fast. The version-matched docs are in `node_modules/next/dist/do
 
 ## 1. Start a project
 
+The whole setup, step by step, is in [HOW_TO_USE.md](../docs/HOW_TO_USE.md).
+
 ```bash
 pnpm create next-app@latest web --ts --tailwind --eslint --app --src-dir --import-alias "@/*" --use-pnpm --yes
 cd web
@@ -20,8 +22,8 @@ pnpm dlx shadcn@latest add button input field dialog alert-dialog skeleton sonne
 
 1. Fill in the design brief in section 2. **Do not write UI before it is filled in.**
 2. Copy the shared client code from section 5 of the contract.
-3. Copy the files from sections 4 to 7 of this guide.
-4. Create `CLAUDE.md` with the lines `@AGENTS.md`, `@FRONTEND.md` and `@API_CONTRACT.md`, so coding agents load the rules.
+3. Copy the files from sections 5 to 8 of this guide.
+4. Create a `CLAUDE.md` that imports `AGENTS.md`, this guide, `API_CONTRACT.md` and `SECURITY.md`, so coding agents load the rules.
 
 ## 2. Design brief
 
